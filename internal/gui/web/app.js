@@ -3,7 +3,6 @@ const controls = $("controls");
 const target = $("target");
 const token = document.querySelector('meta[name="edgeprobe-token"]').content;
 const choices = [...document.querySelectorAll(".protocol input")];
-const scopeChoices = document.querySelectorAll('input[name="mode"]');
 const live = new Set(["fetching", "running", "stopping"]);
 const protocolName = {
   tcp: "TCP", h1: "HTTP/1.1", h2: "HTTP/2", h3: "HTTP/3", wss: "WSS",
@@ -13,8 +12,6 @@ let state = {id: 0, phase: "idle"};
 let starting = false;
 let exiting = false;
 let closed = false;
-let queued = false;
-let planTimer;
 let pollTimer;
 let shownResults = "";
 
@@ -74,26 +71,6 @@ function plan() {
   };
 }
 
-function clearPlan() {
-  clearTimeout(planTimer);
-  queued = false;
-}
-
-function queueStart() {
-  clearPlan();
-  showError("");
-  updateControls();
-  if (!closed && !exiting && !starting && !live.has(state.phase)) {
-    if (plan()) {
-      queued = true;
-      planTimer = setTimeout(start, 950);
-    } else if (choices.some((p) => p.checked)) {
-      showError("请填写可用的目标和采样设置。");
-    }
-  }
-  render();
-}
-
 async function api(path, method = "GET", data) {
   const headers = {"X-EdgeProbe-Token": token};
   if (data !== undefined) headers["Content-Type"] = "application/json";
@@ -114,7 +91,6 @@ function showError(message) {
 }
 
 async function start() {
-  clearPlan();
   if (starting || closed || exiting || live.has(state.phase)) return;
   const data = plan();
   if (!data) {
@@ -169,7 +145,6 @@ const phaseNames = {
 
 function progressMessage(phase) {
   if (closed) return "可以关闭此页面。";
-  if (queued) return "已选择协议，即将自动开始。";
   switch (phase) {
     case "fetching":
       return "正在获取 Cloudflare 官方 IPv4 和 IPv6 网段。";
@@ -186,7 +161,7 @@ function progressMessage(phase) {
     case "error":
       return state.message || "本轮测试失败。";
     default:
-      return "输入目标并选择你要测试的协议。";
+      return "设置目标和协议后，点击「开始测试」。";
   }
 }
 
@@ -195,10 +170,10 @@ function render() {
   const busy = starting || live.has(phase);
   controls.disabled = busy || exiting || closed;
   $("phase").dataset.phase = phase;
-  $("phase").textContent = queued ? "即将开始" : phaseNames[phase];
+  $("phase").textContent = phaseNames[phase];
   $("run-message").textContent = progressMessage(phase);
   $("stop").disabled = !live.has(state.phase) || phase === "stopping" || exiting || closed;
-  $("again").hidden = !state.id || !plan() || busy || queued || closed;
+  $("start-run").disabled = !plan() || busy || exiting || closed;
   $("quit").disabled = exiting || closed;
   const reset = starting ? {} : state;
   $("progress").max = reset.total || 1;
@@ -311,31 +286,16 @@ async function download(name) {
   }
 }
 
-for (const radio of scopeChoices) {
-  radio.addEventListener("change", () => {
-    clearPlan();
+controls.addEventListener("input", (event) => {
+  if (event.target.name === "mode") {
     for (const choice of choices) choice.checked = false;
-    updateControls();
-    render();
-  });
-}
-for (const choice of choices) choice.addEventListener("change", queueStart);
-target.addEventListener("input", () => {
-  clearPlan();
+  }
   showError("");
   updateControls();
   render();
 });
-target.addEventListener("change", queueStart);
-target.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") queueStart();
-});
-for (const id of ["family", "rounds", "per-prefix", "file-bytes"]) {
-  $(id).addEventListener("change", () => queued ? queueStart() : render());
-}
-$("again").addEventListener("click", start);
+$("start-run").addEventListener("click", start);
 $("stop").addEventListener("click", async () => {
-  clearPlan();
   clearTimeout(pollTimer);
   try {
     state = await (await api("/api/stop", "POST")).json();
@@ -347,7 +307,6 @@ $("stop").addEventListener("click", async () => {
   }
 });
 $("quit").addEventListener("click", async () => {
-  clearPlan();
   clearTimeout(pollTimer);
   exiting = true;
   render();

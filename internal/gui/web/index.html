@@ -51,7 +51,6 @@
               <label class="protocol"><input type="checkbox" value="h3"><span>HTTP/3<small>QUIC · UDP</small></span></label>
               <label class="protocol" hidden><input type="checkbox" value="wss"><span>WebSocket<small>WSS 回显</small></span></label>
             </div>
-            <p class="hint">勾选协议后自动开始。</p>
           </fieldset>
           <div class="field">
             <label for="family" class="label">候选地址族</label>
@@ -81,10 +80,10 @@
       <section class="main-content" aria-label="测试进度与结果">
         <section class="panel run-panel">
           <div class="panel-heading run-heading">
-            <div><h2>测试进度</h2><p id="run-message" aria-live="polite">输入目标并选择你要测试的协议。</p></div>
+            <div><h2>测试进度</h2><p id="run-message" aria-live="polite">设置目标和协议后，点击「开始测试」。</p></div>
             <div class="actions">
-              <button class="button secondary" id="again" type="button" hidden>重新测试</button>
-              <button class="button" id="stop" type="button" disabled>停止</button>
+              <button class="button" id="start-run" type="button" disabled>开始测试</button>
+              <button class="button secondary" id="stop" type="button" disabled>停止</button>
             </div>
           </div>
           <div class="meter">
