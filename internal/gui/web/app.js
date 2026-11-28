@@ -3,7 +3,7 @@ const controls = $("controls");
 const target = $("target");
 const token = document.querySelector('meta[name="edgeprobe-token"]').content;
 const choices = [...document.querySelectorAll(".protocol input")];
-const live = new Set(["fetching", "running", "stopping"]);
+const live = new Set(["fetching", "planning", "screening", "running", "downloading", "stopping"]);
 const protocolName = {
   tcp: "TCP", h1: "HTTP/1.1", h2: "HTTP/2", h3: "HTTP/3", wss: "WSS",
 };
@@ -14,6 +14,14 @@ let exiting = false;
 let closed = false;
 let pollTimer;
 let shownResults = "";
+let shownPrefixRun = 0;
+let visibleScheme;
+const presets = {
+  standard: {limit: 44, rounds: 1, parallel: 8, protocols: ["tcp", "h1", "h2", "h3"], download: false, filter: false},
+  quick: {limit: 22, rounds: 1, parallel: 12, protocols: ["h2", "h3"], download: false, filter: true},
+  stability: {limit: 24, rounds: 5, parallel: 4, protocols: ["tcp", "h2", "h3"], download: false, filter: false},
+  download: {limit: 12, rounds: 2, parallel: 2, protocols: ["h2", "h3"], download: true, filter: true},
+};
 
 function scope() {
   return document.querySelector('input[name="mode"]:checked').value;
@@ -48,27 +56,78 @@ function updateControls() {
     choice.closest(".protocol").hidden = !show;
     if (!eligible) choice.checked = false;
   }
-  $("bytes-field").hidden = edge || echo;
+  $("download-toggle").hidden = !edge;
+  $("download-field").hidden = !edge || !$("download-enabled").checked;
+  $("bytes-field").hidden = edge ? !$("download-enabled").checked : echo;
+  $("region-codes").hidden = $("region-choice").value !== "custom";
   target.placeholder = edge ? "https://probe.example.com" : "https://probe.example.com/benchmark.bin";
   $("target-hint").textContent = edge
     ? "填入你管理的 Tunnel 公开域名。"
     : "使用自有 HTTPS 文件地址，或输入 wss:// 回显地址。";
 }
 
+function selectPresetProtocols(preset) {
+  const available = choices.filter((choice) => !choice.disabled);
+  const selected = available.filter((choice) => preset.protocols.includes(choice.value));
+  const defaults = selected.length ? selected : available.slice(0, 1);
+  for (const choice of choices) choice.checked = defaults.includes(choice);
+}
+
+function applyPreset() {
+  const preset = presets[$("preset").value];
+  if (preset) {
+    $("ip-limit").value = preset.limit;
+    $("rounds").value = preset.rounds;
+    $("parallel").value = scope() === "app" && preset === presets.standard ? 1 : preset.parallel;
+    $("download-enabled").checked = preset.download;
+    $("hide-failed").checked = preset.filter;
+  }
+  updateControls();
+  if (preset) selectPresetProtocols(preset);
+  visibleScheme = targetURL()?.protocol;
+}
+
 function plan() {
-  const url = targetURL();
   const mode = scope();
-  const protocols = choices.filter((p) => p.checked && !p.disabled).map((p) => p.value);
-  if (!url || !protocols.length) return null;
+  const url = targetURL();
+  if (!url) return {message: "请输入有效的目标域名或 URL。", field: target};
   const allowed = mode === "edge" ? ["http:", "https:"] : ["https:", "wss:"];
-  if (!allowed.includes(url.protocol)) return null;
-  if (!$("per-prefix").validity.valid || !$("rounds").validity.valid ||
-      (mode === "app" && url.protocol === "https:" && !$("file-bytes").validity.valid)) return null;
-  return {
-    mode, target: targetValue(), protocols, family: $("family").value,
-    per_prefix: $("per-prefix").valueAsNumber, rounds: $("rounds").valueAsNumber,
-    bytes: $("file-bytes").valueAsNumber || 0,
-  };
+  if (!allowed.includes(url.protocol)) {
+    return {message: mode === "edge" ? "入口测速支持 HTTP 或 HTTPS URL。" : "应用复测需要 HTTPS 下载或 WSS 回显 URL。", field: target};
+  }
+  const selected = choices.filter((p) => p.checked && !p.disabled);
+  if (!selected.length) return {message: "请至少选择一种适用的测试协议。", field: choices.find((p) => !p.disabled)};
+  for (const [id, message] of [
+    ["ip-limit", "候选 IP 数量应为 1–256 的整数。"],
+    ["rounds", "每 IP 次数应为 1–100 的整数。"],
+    ["parallel", "并发数应为 1–32 的整数。"],
+  ]) {
+    const field = $(id);
+    if (!field.validity.valid || !Number.isInteger(field.valueAsNumber)) return {message, field};
+  }
+  const region = $("region-choice").value;
+  const regions = region === "custom" ? $("region-codes").value.trim() : region;
+  if (region === "custom" && !regions) {
+    return {message: "请输入自定义机房代码，例如 HKG,NRT。", field: $("region-codes")};
+  }
+
+  const download = mode === "edge" && $("download-enabled").checked;
+  const downloadURL = $("download-path").value.trim();
+  if (download) {
+    if (url.protocol !== "https:") return {message: "入口下载测试需要 HTTPS 目标。", field: target};
+    if (!selected.some((choice) => choice.value !== "tcp")) return {message: "下载测试需要至少一种 HTTP 协议。", field: choices.find((p) => p.value === "h2")};
+    if (!downloadURL) return {message: "请填写同域名下的下载路径或 HTTPS URL。", field: $("download-path")};
+  }
+  const bytes = $("file-bytes");
+  if ((download || (mode === "app" && url.protocol === "https:")) &&
+      (!bytes.validity.valid || !Number.isInteger(bytes.valueAsNumber))) {
+    return {message: "HTTPS 响应字节数应为 1–67108864 的整数。", field: bytes};
+  }
+  return {data: {
+    mode, target: targetValue(), protocols: selected.map((p) => p.value), family: $("family").value,
+    ip_limit: $("ip-limit").valueAsNumber, rounds: $("rounds").valueAsNumber, parallel: $("parallel").valueAsNumber,
+    regions, download, download_url: download ? downloadURL : "", bytes: bytes.valueAsNumber || 0,
+  }};
 }
 
 async function api(path, method = "GET", data) {
@@ -92,10 +151,11 @@ function showError(message) {
 
 async function start() {
   if (starting || closed || exiting || live.has(state.phase)) return;
-  const data = plan();
+  updateControls();
+  const {data, message, field} = plan();
   if (!data) {
-    showError("请检查目标 URL、协议与采样设置。");
-    render();
+    showError(message);
+    field?.focus({preventScroll: true});
     return;
   }
 
@@ -122,7 +182,7 @@ function schedulePoll() {
 
 function isStale(next) {
   if (state.finished > next.finished) return true;
-  if (state.phase === "stopping" && (next.phase === "running" || next.phase === "fetching")) return true;
+  if (state.phase === "stopping" && live.has(next.phase) && next.phase !== "stopping") return true;
   return !live.has(state.phase) && live.has(next.phase);
 }
 
@@ -139,7 +199,8 @@ async function refresh() {
 }
 
 const phaseNames = {
-  idle: "等待配置", fetching: "获取网段", running: "测试中", stopping: "正在停止",
+  idle: "等待配置", fetching: "获取网段", planning: "生成候选", screening: "筛选机房",
+  running: "测试中", downloading: "下载测速", stopping: "正在停止",
   done: "测试完成", stopped: "已停止", error: "测试失败", closed: "程序已退出",
 };
 
@@ -148,6 +209,12 @@ function progressMessage(phase) {
   switch (phase) {
     case "fetching":
       return "正在获取 Cloudflare 官方 IPv4 和 IPv6 网段。";
+    case "planning":
+      return "官方网段已下载，正在生成候选 IP。";
+    case "screening":
+      return "正在按已选协议识别候选地址的入口机房。";
+    case "downloading":
+      return "正在对通过入口测试的 HTTP 候选进行下载测速。";
     case "running":
       return "正在独立探测各协议，并记录系统 DNS 对照。";
     case "stopping":
@@ -173,16 +240,17 @@ function render() {
   $("phase").textContent = phaseNames[phase];
   $("run-message").textContent = progressMessage(phase);
   $("stop").disabled = !live.has(state.phase) || phase === "stopping" || exiting || closed;
-  $("start-run").disabled = !plan() || busy || exiting || closed;
+  $("start-run").disabled = busy || exiting || closed;
   $("quit").disabled = exiting || closed;
   const reset = starting ? {} : state;
   $("progress").max = reset.total || 1;
   $("progress").value = reset.finished || 0;
   $("progress-count").textContent = (reset.finished || 0) + " / " + (reset.total || 0);
-  $("total-v4").textContent = reset.ipv4 || "—";
-  $("total-v6").textContent = reset.ipv6 || "—";
-  $("total-candidates").textContent = reset.candidates || "—";
+  showPrefixes(reset);
+  $("total-candidates").textContent = reset.addresses ? reset.candidates : "—";
+  $("total-testing").textContent = reset.addresses ? reset.testing_ips : "—";
   $("total-ok").textContent = reset.total ? reset.ok : "—";
+  $("total-failed").textContent = reset.total ? reset.failed : "—";
 
   $("output-directory").hidden = !reset.output_dir;
   $("result-path").textContent = reset.output_dir || "";
@@ -204,6 +272,22 @@ function render() {
   }
 }
 
+function showPrefixes(status) {
+  const visible = !!status.addresses;
+  $("prefix-ready").hidden = !visible;
+  if (!visible) {
+    shownPrefixRun = 0;
+    return;
+  }
+  if (shownPrefixRun === status.id) return;
+  shownPrefixRun = status.id;
+  $("total-addresses").textContent = BigInt(status.addresses).toLocaleString("zh-CN");
+  $("addresses-v4").textContent = BigInt(status.ipv4_addresses).toLocaleString("zh-CN");
+  $("addresses-v6").textContent = BigInt(status.ipv6_addresses).toLocaleString("zh-CN");
+  $("prefix-v4").textContent = "IPv4 · " + status.ipv4 + " 个网段";
+  $("prefix-v6").textContent = "IPv6 · " + status.ipv6 + " 个网段";
+}
+
 function rowsWithKeys(rows) {
   if (!rows?.length) return [];
   const [keys, ...values] = rows;
@@ -221,7 +305,10 @@ function replaceFilter(rows) {
 
 function renderRows() {
   const filter = $("result-protocol").value;
-  const rows = rowsWithKeys(state.rows).filter((row) => !filter || row.protocol === filter);
+  const hideFailed = $("hide-failed").checked;
+  const rows = rowsWithKeys(state.rows).filter((row) =>
+    (!filter || row.protocol === filter) && (!hideFailed || row.candidate === "dns" || Number(row.ok) > 0));
+  if (!rows.length) $("empty").textContent = "没有符合筛选条件的结果。";
   const fragment = document.createDocumentFragment();
   for (const row of rows) {
     const tr = document.createElement("tr");
@@ -274,7 +361,8 @@ function resultNotice(message) {
 
 async function download(name) {
   try {
-    const response = await api("/api/download?file=" + encodeURIComponent(name));
+    const hideFailed = $("hide-failed").checked ? "&hide_failed=1" : "";
+    const response = await api("/api/download?file=" + encodeURIComponent(name) + hideFailed);
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement("a");
     link.href = url;
@@ -286,14 +374,26 @@ async function download(name) {
   }
 }
 
-controls.addEventListener("input", (event) => {
-  if (event.target.name === "mode") {
-    for (const choice of choices) choice.checked = false;
+function settingsChanged(event) {
+  const field = event.target;
+  if (field.id === "preset" || field.name === "mode") {
+    applyPreset();
+  } else {
+    if (choices.includes(field) || ["ip-limit", "rounds", "parallel", "download-enabled", "hide-failed"].includes(field.id)) {
+      $("preset").value = "custom";
+    }
+    updateControls();
+    const scheme = targetURL()?.protocol;
+    const preset = presets[$("preset").value];
+    if (field === target && scheme !== visibleScheme && preset) selectPresetProtocols(preset);
+    visibleScheme = scheme;
   }
   showError("");
-  updateControls();
   render();
-});
+  if (shownResults && (field.id === "hide-failed" || field.id === "preset" || field.name === "mode")) renderRows();
+}
+controls.addEventListener("input", settingsChanged);
+controls.addEventListener("change", settingsChanged);
 $("start-run").addEventListener("click", start);
 $("stop").addEventListener("click", async () => {
   clearTimeout(pollTimer);
@@ -324,6 +424,6 @@ $("quit").addEventListener("click", async () => {
 $("result-protocol").addEventListener("change", renderRows);
 $("save-summary").addEventListener("click", () => download("summary.csv"));
 $("save-share").addEventListener("click", () => download("share.csv"));
-updateControls();
+applyPreset();
 render();
 refresh();

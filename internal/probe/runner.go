@@ -37,8 +37,9 @@ func Run(ctx context.Context, config Config, emit func(Sample) error) error {
 
 	var sessions []*session
 	for i, target := range targets {
-		for p := range config.Protocols {
-			s := &session{config: config, endpoint: target, protocol: config.Protocols[(p+i)%len(config.Protocols)]}
+		protocols := config.protocolsFor(target.addr)
+		for p := range protocols {
+			s := &session{config: config, endpoint: target, protocol: protocols[(p+i)%len(protocols)]}
 			sessions = append(sessions, s)
 		}
 	}

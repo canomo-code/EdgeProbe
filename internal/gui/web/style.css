@@ -48,7 +48,8 @@ h1 { font-size: clamp(27px, 3vw, 36px); line-height: 1.18; letter-spacing: -.035
   font-size: 12px; font-weight: 650;
 }
 .phase::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.phase[data-phase="fetching"], .phase[data-phase="running"], .phase[data-phase="done"] {
+.phase[data-phase="fetching"], .phase[data-phase="planning"], .phase[data-phase="screening"],
+.phase[data-phase="running"], .phase[data-phase="downloading"], .phase[data-phase="done"] {
   background: var(--tint); color: var(--accent);
 }
 .phase[data-phase="error"] { background: #ffeded; color: var(--danger); }
@@ -154,3 +155,35 @@ td:nth-child(3) { font-family: Consolas, "SFMono-Regular", monospace; font-size:
   .table-area { max-height: 65vh; }
   .stats dd { font-size: 20px; }
 }
+
+.toggles { display: flex; flex-wrap: wrap; gap: 9px 12px; }
+.switch-row {
+  display: flex; gap: 6px; align-items: center; padding: 7px 9px;
+  border: 1px solid var(--line); border-radius: 8px; font-size: 12px; cursor: pointer;
+}
+.switch-row input { accent-color: var(--accent); margin: 0; }
+.switch-row:has(input:checked) { border-color: #73ad98; background: var(--tint); }
+#region-codes { margin-top: 7px; }
+.prefix-ready {
+  margin: 1px 20px 15px; border: 1px solid #bcdcd0; border-radius: 10px;
+  background: #f0f8f4; padding: 10px 12px;
+}
+.prefix-title { color: var(--accent-deep); font-size: 13px; font-weight: 690; display: flex; gap: 7px; align-items: center; }
+.ready-mark {
+  border-radius: 50%; width: 17px; height: 17px; background: var(--accent); color: white;
+  line-height: 17px; text-align: center; font-size: 11px;
+}
+.prefix-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; padding-top: 8px; }
+.prefix-counts > div:first-child { grid-column: 1 / -1; }
+.prefix-counts span { display: block; color: var(--muted); font-size: 11px; }
+.prefix-counts strong {
+  display: block; margin-top: 2px; font-size: 12px; line-height: 1.45;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+@media (max-width: 680px) {
+  .prefix-ready { margin-inline: 13px; }
+  .prefix-counts { grid-template-columns: minmax(0, 1fr); }
+}
+
+
+.pair-hint { grid-column: 1 / -1; margin-top: 0; }

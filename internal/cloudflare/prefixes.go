@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net/http"
 	"net/netip"
+	"slices"
 	"time"
 )
 
@@ -92,22 +94,80 @@ func parsePrefixes(values []string, wantV4 bool) ([]netip.Prefix, error) {
 	return prefixes, nil
 }
 
-// Candidates selects a bounded, repeatable sample and retains eligible DNS answers.
-func (p Prefixes) Candidates(family string, perPrefix int, port uint16, dns []netip.Addr) []netip.AddrPort {
-	var result []netip.AddrPort
-	seen := make(map[netip.Addr]bool)
+type AddressTotals struct {
+	IPv4, IPv6, Total string
+}
+
+func (p Prefixes) AddressTotals() AddressTotals {
+	v4, v6 := addressCount(p.IPv4), addressCount(p.IPv6)
+	return AddressTotals{IPv4: v4.String(), IPv6: v6.String(), Total: new(big.Int).Add(v4, v6).String()}
+}
+
+func addressCount(prefixes []netip.Prefix) *big.Int {
+	total := new(big.Int)
+	for _, prefix := range disjoint(prefixes) {
+		span := new(big.Int).Lsh(big.NewInt(1), uint(prefix.Addr().BitLen()-prefix.Bits()))
+		total.Add(total, span)
+	}
+	return total
+}
+
+// CIDR blocks are disjoint or nested. Sort the containing block first to count it once.
+func disjoint(prefixes []netip.Prefix) []netip.Prefix {
+	ordered := make([]netip.Prefix, 0, len(prefixes))
+	for _, prefix := range prefixes {
+		if prefix.IsValid() {
+			ordered = append(ordered, prefix.Masked())
+		}
+	}
+	slices.SortFunc(ordered, func(a, b netip.Prefix) int {
+		if order := a.Addr().Compare(b.Addr()); order != 0 {
+			return order
+		}
+		return a.Bits() - b.Bits()
+	})
+	result := ordered[:0]
+	for _, prefix := range ordered {
+		if len(result) == 0 || !result[len(result)-1].Contains(prefix.Addr()) {
+			result = append(result, prefix)
+		}
+	}
+	return result
+}
+
+// Candidates keeps eligible DNS answers and samples the remaining addresses
+// across prefixes in round-robin order, up to the total requested limit.
+func (p Prefixes) Candidates(family string, limit int, port uint16, dns []netip.Addr) []netip.AddrPort {
+	if limit < 1 {
+		return nil
+	}
+	var v4, v6 []netip.Prefix
+	if family != "ipv6" {
+		v4 = disjoint(p.IPv4)
+	}
+	if family != "ipv4" {
+		v6 = disjoint(p.IPv6)
+	}
+	selected := make([]netip.Prefix, 0, len(v4)+len(v6))
+	for i := 0; i < max(len(v4), len(v6)); i++ {
+		if i < len(v4) {
+			selected = append(selected, v4[i])
+		}
+		if i < len(v6) {
+			selected = append(selected, v6[i])
+		}
+	}
+	if len(selected) == 0 {
+		return nil
+	}
+
+	result := make([]netip.AddrPort, 0, limit)
+	seen := make(map[netip.Addr]bool, limit)
 	add := func(a netip.Addr) {
-		if !seen[a] {
+		if len(result) < limit && !seen[a] {
 			seen[a] = true
 			result = append(result, netip.AddrPortFrom(a, port))
 		}
-	}
-	var selected []netip.Prefix
-	if family != "ipv6" {
-		selected = append(selected, p.IPv4...)
-	}
-	if family != "ipv4" {
-		selected = append(selected, p.IPv6...)
 	}
 	for _, a := range dns {
 		a = a.Unmap()
@@ -117,21 +177,40 @@ func (p Prefixes) Candidates(family string, perPrefix int, port uint16, dns []ne
 				break
 			}
 		}
+		if len(result) == limit {
+			return result
+		}
 	}
-	for _, prefix := range selected {
-		if prefix.Addr().Is4() {
-			sampleV4(prefix, perPrefix, add)
-			continue
+
+	perPrefix := (limit - len(result) + len(selected) - 1) / len(selected)
+	for len(result) < limit {
+		rows := make([][]netip.Addr, len(selected))
+		for i, prefix := range selected {
+			push := func(a netip.Addr) { rows[i] = append(rows[i], a) }
+			if prefix.Addr().Is4() {
+				sampleV4(prefix, perPrefix, push)
+				continue
+			}
+			a := prefix.Addr()
+			if prefix.Bits() < 127 {
+				a = a.Next()
+			}
+			for j := 0; j < perPrefix && prefix.Contains(a); j++ {
+				push(a)
+				a = a.Next()
+			}
 		}
-		a := prefix.Addr()
-		if prefix.Bits() < 128 {
-			// Avoid the all-zero host value. DNS answers cover assigned hostnames.
-			a = a.Next()
+		for slot := 0; slot < perPrefix && len(result) < limit; slot++ {
+			for _, row := range rows {
+				if slot < len(row) {
+					add(row[slot])
+				}
+			}
 		}
-		for i := 0; i < perPrefix && prefix.Contains(a); i++ {
-			add(a)
-			a = a.Next()
+		if perPrefix == limit {
+			break
 		}
+		perPrefix = min(perPrefix*2, limit)
 	}
 	return result
 }

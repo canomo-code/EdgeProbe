@@ -87,6 +87,21 @@ func (w *Writer) Add(s probe.Sample) error {
 	return nil
 }
 
+// AddDownload records the follow-up sample while keeping the availability
+// and latency statistics based on the original entry probes.
+func (w *Writer) AddDownload(s probe.Sample) error {
+	if err := w.json.Encode(s); err != nil {
+		return err
+	}
+	if s.Outcome == probe.OK && s.Mbps != nil {
+		key := groupKey{protocol: s.Protocol, family: s.Family, reused: s.Reused, label: s.Label}
+		if group := w.groups[key]; group != nil {
+			group.throughput = append(group.throughput, *s.Mbps)
+		}
+	}
+	return nil
+}
+
 func latency(s probe.Sample) *float64 {
 	switch s.Protocol {
 	case probe.TCP:

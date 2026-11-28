@@ -32,22 +32,25 @@ const (
 )
 
 type Config struct {
-	Scenario    string
-	Target      *url.URL
-	Protocols   []Protocol
-	Candidates  []netip.AddrPort
-	DNSControl  bool
-	Rounds      int
-	Parallel    int
-	Timeout     time.Duration
-	Reuse       bool
-	Network     string
-	Roots       *x509.CertPool
-	BodyBytes   int64
-	BodySHA256  string
-	Messages    int
-	MessageSize int
-	Budget      int64
+	Scenario   string
+	Target     *url.URL
+	Protocols  []Protocol
+	Candidates []netip.AddrPort
+	// CandidateProtocols limits which protocols are scheduled per candidate when set.
+	// The DNS control always runs the protocols for the whole test.
+	CandidateProtocols map[netip.AddrPort][]Protocol
+	DNSControl         bool
+	Rounds             int
+	Parallel           int
+	Timeout            time.Duration
+	Reuse              bool
+	Network            string
+	Roots              *x509.CertPool
+	BodyBytes          int64
+	BodySHA256         string
+	Messages           int
+	MessageSize        int
+	Budget             int64
 }
 
 func ParseTarget(value, scenario string) (*url.URL, error) {
@@ -145,6 +148,24 @@ func ReadCandidates(input io.Reader, port uint16) ([]netip.AddrPort, error) {
 	return candidates, nil
 }
 
+func (c Config) protocolsFor(candidate netip.AddrPort) []Protocol {
+	if !candidate.IsValid() || c.CandidateProtocols == nil {
+		return c.Protocols
+	}
+	return c.CandidateProtocols[candidate]
+}
+
+func (c Config) Attempts() int {
+	attempts := 0
+	if c.DNSControl {
+		attempts = len(c.Protocols)
+	}
+	for _, candidate := range c.Candidates {
+		attempts += len(c.protocolsFor(candidate))
+	}
+	return attempts * c.Rounds
+}
+
 func (c Config) Validate() error {
 	if c.Target == nil || (c.Scenario != Edge && c.Scenario != App) || len(c.Protocols) == 0 {
 		return errors.New("a valid target, command and protocol list are required")
@@ -155,6 +176,7 @@ func (c Config) Validate() error {
 	if c.Rounds < 1 || c.Rounds > 100 || c.Parallel < 1 || c.Parallel > 32 || c.Timeout <= 0 || c.Budget <= 0 {
 		return errors.New("require 1–100 rounds, 1–32 workers and positive timeout and byte budget")
 	}
+	costs := make(map[Protocol]int64, len(c.Protocols))
 	var perTarget int64
 	for _, protocol := range c.Protocols {
 		switch protocol {
@@ -170,25 +192,39 @@ func (c Config) Validate() error {
 		}
 		switch {
 		case protocol == TCP:
+			costs[protocol] = 0
 		case protocol == WSS:
 			if c.Messages < 1 || c.Messages > 100 || c.MessageSize < 16 || c.MessageSize > 65536 {
 				return errors.New("require 1–100 messages and 16–65536 bytes per message")
 			}
-			perTarget += int64(c.Messages) * int64(c.MessageSize) * 2
+			costs[protocol] = int64(c.Messages) * int64(c.MessageSize) * 2
 		case c.Scenario == App:
 			if c.BodyBytes < 1 || c.BodyBytes > MaxBodyBytes {
 				return fmt.Errorf("application download size must be between 1 and %d bytes", MaxBodyBytes)
 			}
-			perTarget += c.BodyBytes + 1
+			costs[protocol] = c.BodyBytes + 1
 		default:
-			perTarget += traceLimit + 1
+			costs[protocol] = traceLimit + 1
+		}
+		perTarget += costs[protocol]
+	}
+	var planned int64
+	if c.DNSControl {
+		planned = perTarget
+	}
+	for _, candidate := range c.Candidates {
+		for _, protocol := range c.protocolsFor(candidate) {
+			cost, ok := costs[protocol]
+			if !ok {
+				return errors.New("candidate protocol is not selected")
+			}
+			planned += cost
 		}
 	}
-	targets := len(c.Candidates)
-	if c.DNSControl {
-		targets++
+	if c.Attempts() == 0 {
+		return errors.New("no candidate is eligible for the selected protocols")
 	}
-	if wanted := perTarget * int64(targets) * int64(c.Rounds); wanted > c.Budget {
+	if wanted := planned * int64(c.Rounds); wanted > c.Budget {
 		return fmt.Errorf("planned payload %d bytes exceeds the %d byte budget", wanted, c.Budget)
 	}
 	return nil

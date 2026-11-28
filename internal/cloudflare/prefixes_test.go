@@ -22,8 +22,8 @@ func TestCompleteListsAndBoundedSamples(t *testing.T) {
 		t.Fatalf("incomplete list: %+v", ranges)
 	}
 	dns := []netip.Addr{netip.MustParseAddr("2001:db8:1::40"), netip.MustParseAddr("203.0.113.13")}
-	sample := ranges.Candidates("all", 2, 443, dns)
-	if len(sample) != 8 || sample[0].Addr() != dns[0] || !slices.Equal(sample, ranges.Candidates("all", 2, 443, dns)) {
+	sample := ranges.Candidates("all", 8, 443, dns)
+	if len(sample) != 8 || sample[0].Addr() != dns[0] || !slices.Equal(sample, ranges.Candidates("all", 8, 443, dns)) {
 		t.Fatalf("unexpected or non-repeatable candidates: %v", sample)
 	}
 	seen := make(map[netip.Addr]bool)
@@ -54,5 +54,23 @@ func TestIncompleteOrMismatchedOfficialList(t *testing.T) {
 		if err == nil {
 			t.Fatalf("accepted incomplete/invalid list: %s", result)
 		}
+	}
+}
+
+func TestExactAddressTotalsAndSmallCandidateLimit(t *testing.T) {
+	ranges := Prefixes{
+		IPv4: []netip.Prefix{netip.MustParsePrefix("192.0.2.128/25"), netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("198.51.100.7/32")},
+		IPv6: []netip.Prefix{netip.MustParsePrefix("2001:db8:1::/48"), netip.MustParsePrefix("2001:db8::/32")},
+	}
+	counts := ranges.AddressTotals()
+	if counts.IPv4 != "257" || counts.IPv6 != "79228162514264337593543950336" || counts.Total != "79228162514264337593543950593" {
+		t.Fatalf("unexpected address totals: %+v", counts)
+	}
+	sample := ranges.Candidates("all", 2, 443, nil)
+	if len(sample) != 2 || !sample[0].Addr().Is4() || !sample[1].Addr().Is6() {
+		t.Fatalf("two-family sampling did not honor the request: %v", sample)
+	}
+	if got := ranges.Candidates("ipv4", 200, 443, nil); len(got) != 200 {
+		t.Fatalf("candidate limit not filled: got %d, want 200", len(got))
 	}
 }

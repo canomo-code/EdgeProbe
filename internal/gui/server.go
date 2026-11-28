@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
+	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/canomo-code/EdgeProbe/internal/cloudflare"
@@ -148,6 +150,15 @@ func newHandler(host, token string, m *manager, quit func()) http.Handler {
 		defer file.Close()
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", "attachment; filename="+name)
+		if r.URL.Query().Get("hide_failed") == "1" {
+			rows, err := csv.NewReader(file).ReadAll()
+			if err != nil {
+				http.Error(w, "failed to read summary", http.StatusInternalServerError)
+				return
+			}
+			_ = csv.NewWriter(w).WriteAll(filterFailed(rows))
+			return
+		}
 		_, _ = io.Copy(w, file)
 	})
 
@@ -170,6 +181,24 @@ func newHandler(host, token string, m *manager, quit func()) http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+func filterFailed(rows [][]string) [][]string {
+	if len(rows) < 2 {
+		return rows
+	}
+	ok := slices.Index(rows[0], "ok")
+	candidate := slices.Index(rows[0], "candidate")
+	if ok < 0 || candidate < 0 {
+		return rows
+	}
+	filtered := [][]string{rows[0]}
+	for _, row := range rows[1:] {
+		if row[candidate] == "dns" || row[ok] != "0" {
+			filtered = append(filtered, row)
+		}
+	}
+	return filtered
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

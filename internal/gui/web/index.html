@@ -38,6 +38,16 @@
             </div>
           </div>
           <div class="field">
+            <label for="preset" class="label">测试预设</label>
+            <select id="preset">
+              <option value="standard">常规测速</option>
+              <option value="quick">快速筛选</option>
+              <option value="stability">稳定性复测</option>
+              <option value="download">延迟 + 下载</option>
+              <option value="custom">自定义</option>
+            </select>
+          </div>
+          <div class="field">
             <label for="target" class="label">目标域名或 URL</label>
             <input type="text" id="target" inputmode="url" aria-describedby="target-hint" placeholder="https://probe.example.com" autocomplete="off" spellcheck="false">
             <p id="target-hint" class="hint">填入你管理的 Tunnel 公开域名。</p>
@@ -52,49 +62,87 @@
               <label class="protocol" hidden><input type="checkbox" value="wss"><span>WebSocket<small>WSS 回显</small></span></label>
             </div>
           </fieldset>
-          <div class="field">
-            <label for="family" class="label">候选地址族</label>
-            <select id="family">
-              <option value="all">IPv4 + IPv6</option>
-              <option value="ipv4">IPv4</option>
-              <option value="ipv6">IPv6</option>
-            </select>
+          <div class="field pair">
+            <div>
+              <label for="ip-limit" class="label">候选 IP 数量</label>
+              <input id="ip-limit" type="number" min="1" max="256" value="44" required>
+            </div>
+            <div>
+              <label for="rounds" class="label">每 IP 次数</label>
+              <input id="rounds" type="number" min="1" max="100" value="1" required aria-describedby="rounds-hint">
+            </div>
+            <p class="hint pair-hint" id="rounds-hint">每个 IP 的每种已选协议分别计次。</p>
           </div>
           <div class="field pair">
             <div>
-              <label for="per-prefix" class="label">每网段候选数</label>
-              <input id="per-prefix" type="number" min="1" max="4" value="2" required>
+              <label for="family" class="label">候选地址族</label>
+              <select id="family">
+                <option value="all">IPv4 + IPv6</option>
+                <option value="ipv4">IPv4</option>
+                <option value="ipv6">IPv6</option>
+              </select>
             </div>
             <div>
-              <label for="rounds" class="label">采样轮次</label>
-              <input id="rounds" type="number" min="1" max="5" value="1" required>
+              <label for="parallel" class="label">并发数</label>
+              <input id="parallel" type="number" min="1" max="32" value="8" required>
             </div>
+          </div>
+          <div class="field">
+            <label for="region-choice" class="label">入口机房</label>
+            <select id="region-choice" aria-describedby="region-hint">
+              <option value="">全部机房</option>
+              <option value="HKG">香港 · HKG</option>
+              <option value="TPE">台北 · TPE</option>
+              <option value="NRT,KIX">日本 · NRT / KIX</option>
+              <option value="ICN">首尔 · ICN</option>
+              <option value="SIN">新加坡 · SIN</option>
+              <option value="LAX,SJC,SEA">美国西海岸 · LAX / SJC / SEA</option>
+              <option value="custom">自定义机房代码</option>
+            </select>
+            <input type="text" id="region-codes" placeholder="例如 HKG,NRT" aria-label="自定义机房代码" autocomplete="off" spellcheck="false" hidden>
+            <p id="region-hint" class="hint">根据本机探测到的机房筛选候选。</p>
+          </div>
+          <div class="field toggles">
+            <label class="switch-row"><input type="checkbox" id="hide-failed"><span>过滤失败 IP</span></label>
+            <label class="switch-row" id="download-toggle"><input type="checkbox" id="download-enabled"><span>启用下载测试</span></label>
+          </div>
+          <div class="field" id="download-field" hidden>
+            <label for="download-path" class="label">同域名下载路径</label>
+            <input id="download-path" type="text" placeholder="/benchmark.bin" autocomplete="off" spellcheck="false">
           </div>
           <div class="field" id="bytes-field" hidden>
             <label for="file-bytes" class="label">HTTPS 响应字节数</label>
             <input id="file-bytes" type="number" min="1" max="67108864" value="1048576" required>
           </div>
         </fieldset>
-        <div id="configuration-error" class="error" role="alert" hidden></div>
       </aside>
       <section class="main-content" aria-label="测试进度与结果">
         <section class="panel run-panel">
           <div class="panel-heading run-heading">
             <div><h2>测试进度</h2><p id="run-message" aria-live="polite">设置目标和协议后，点击「开始测试」。</p></div>
             <div class="actions">
-              <button class="button" id="start-run" type="button" disabled>开始测试</button>
+              <button class="button" id="start-run" type="button">开始测试</button>
               <button class="button secondary" id="stop" type="button" disabled>停止</button>
             </div>
           </div>
+          <div id="configuration-error" class="error" role="alert" hidden></div>
           <div class="meter">
             <progress id="progress" max="1" value="0" aria-label="已完成的测试"></progress>
             <span id="progress-count" class="numeral">0 / 0</span>
           </div>
+          <div id="prefix-ready" class="prefix-ready" role="status" hidden>
+            <div class="prefix-title"><span class="ready-mark" aria-hidden="true">✓</span>Cloudflare IP 列表已下载</div>
+            <div class="prefix-counts">
+              <div><span>官方网段覆盖地址总数</span><strong id="total-addresses">—</strong></div>
+              <div><span id="prefix-v4">IPv4</span><strong id="addresses-v4">—</strong></div>
+              <div><span id="prefix-v6">IPv6</span><strong id="addresses-v6">—</strong></div>
+            </div>
+          </div>
           <dl class="stats">
-            <div><dt>官方 IPv4 网段</dt><dd id="total-v4">—</dd></div>
-            <div><dt>官方 IPv6 网段</dt><dd id="total-v6">—</dd></div>
-            <div><dt>候选地址</dt><dd id="total-candidates">—</dd></div>
+            <div><dt>候选 IP 总数</dt><dd id="total-candidates">—</dd></div>
+            <div><dt>纳入测速 IP</dt><dd id="total-testing">—</dd></div>
             <div><dt>成功样本</dt><dd id="total-ok">—</dd></div>
+            <div><dt>失败样本</dt><dd id="total-failed">—</dd></div>
           </dl>
         </section>
         <section class="panel results-panel">

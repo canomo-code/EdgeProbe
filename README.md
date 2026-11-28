@@ -14,10 +14,15 @@ EdgeProbe 比较本机到 Cloudflare 入口的网络表现，并用 Tunnel 后�
 双击 `edgeprobe.exe`，或运行 `edgeprobe gui`，页面会在默认浏览器中打开。
 
 1. 填入你管理的 Tunnel 公开域名。应用复测使用自有 HTTPS 文件地址或 WSS 回显 URL。
-2. 选择地址族和采样设置，勾选一个或多个协议，再点击「开始测试」。
-3. 查看进度和排名，点击候选地址可复制。界面支持停止、重新测试和导出 CSV。
+2. 选择常规测速、快速筛选、稳定性复测或延迟 + 下载预设，再按需调整候选数量、每 IP 次数、并发数、地址族和机房。
+3. 点击「开始测试」。界面会提示缺少的设置，并在官方 IP 列表下载完成后显示 IPv4、IPv6 和合计地址数。
+4. 查看进度和排名，点击候选地址可复制。界面支持停止、重新测试和导出 CSV。
 
-每次开测都从 Cloudflare 的 IP API 获取完整 IPv4 与 IPv6 CIDR 列表。默认每个网段取 2 个候选，选择范围为每段 1–4 个。符合官方网段的目标域名 DNS 地址也会加入，并保留独立的系统 DNS 对照。官方数据提供的是网段，结果对应本轮实际探测的候选地址。 [Cloudflare IP 网段](https://www.cloudflare.com/ips/) · [IP API](https://developers.cloudflare.com/api/resources/ips/methods/list/)
+每次开测都从 Cloudflare 的 IP API 获取完整 IPv4 与 IPv6 CIDR 列表。地址总数精确计算网段并集。候选数量是本次抽样上限，界面另外显示实际候选数和纳入测速的数量。落在官方网段内的目标 DNS 地址优先加入候选，系统 DNS 对照单独计入样本进度。 [Cloudflare IP 网段](https://www.cloudflare.com/ips/) · [IP API](https://developers.cloudflare.com/api/resources/ips/methods/list/)
+
+选择机房时，程序先探测各候选的 Cloudflare 入口，再按实测机房和协议纳入正式测速。TCP 和 WSS 用同一候选的 HTTP/1.1 追踪结果识别机房。可选常见机房，也能输入逗号分隔的自定义机房代码。候选数量设置决定本轮筛选范围。 [Cloudflare 路由说明](https://developers.cloudflare.com/support/troubleshooting/general-troubleshooting/geographic-traffic-routing/) · [机房代码](https://www.cloudflarestatus.com/locations)
+
+入口测速可启用下载测试。使用同一域名和端口的自有 HTTPS 文件，并填写准确的响应字节数。通过入口测试的候选将按对应 HTTP 协议下载。吞吐结果与原有的延迟、可用率分别统计。每个 IP 的每种所选协议独立采样。过滤失败 IP 会隐藏该协议下零成功的候选，并应用到界面的 CSV 下载，原始样本可在本地结果中查看。
 
 Windows 的图形界面结果默认保存在 `%APPDATA%\EdgeProbe\results`，也可用 `gui --output` 指定目录。服务器仅监听本机回环地址。可在页面上选择「退出程序」结束。现有 `edge`、`app`、`connector` 子命令仍可单独使用。
 

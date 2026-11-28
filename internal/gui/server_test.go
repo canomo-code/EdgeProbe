@@ -67,7 +67,7 @@ func TestLocalSessionAndAutomaticRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := request{Mode: "edge", Target: "http://localhost:" + port, Protocols: []string{"tcp", "h1"}, Family: "ipv4", PerPrefix: 2, Rounds: 1}
+	plan := request{Mode: "edge", Target: "http://localhost:" + port, Protocols: []string{"tcp", "h1"}, Family: "ipv4", IPLimit: 2, Rounds: 1, Parallel: 2}
 	payload, err := json.Marshal(plan)
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestLocalSessionAndAutomaticRun(t *testing.T) {
 		}
 		m.work.Wait()
 		result := m.snapshot()
-		if result.ID != id || result.Phase != done || result.IPv4 != 1 || result.IPv6 != 1 || result.Candidates != 1 ||
+		if result.ID != id || result.Phase != done || result.IPv4 != 1 || result.IPv6 != 1 || result.Candidates != 1 || result.TestingIPs != 1 || result.Addresses != "79228162514264337593543950337" ||
 			result.Total != 4 || result.Finished != 4 || result.OK != 4 || !result.Download {
 			t.Fatalf("unexpected run state: %+v", result)
 		}
@@ -105,7 +105,7 @@ func TestStopCancelsPrefixFetch(t *testing.T) {
 		<-ctx.Done()
 		return cloudflare.Prefixes{}, ctx.Err()
 	}}
-	plan := request{Mode: "edge", Target: "https://probe.example.com", Protocols: []string{"h3"}, Family: "all", PerPrefix: 2, Rounds: 1}
+	plan := request{Mode: "edge", Target: "https://probe.example.com", Protocols: []string{"h3"}, Family: "all", IPLimit: 2, Rounds: 1, Parallel: 2}
 	if err := m.start(plan); err != nil {
 		t.Fatal(err)
 	}
@@ -117,5 +117,18 @@ func TestStopCancelsPrefixFetch(t *testing.T) {
 	m.work.Wait()
 	if state := m.snapshot(); state.Phase != stopped || state.OutputDir != "" {
 		t.Fatalf("unexpected state after cancellation: %+v", state)
+	}
+}
+
+func TestExportFiltersFailedCandidatesButKeepsDNS(t *testing.T) {
+	records := [][]string{
+		{"protocol", "candidate", "ok"},
+		{"h1", "candidate-001", "0"},
+		{"h3", "candidate-001", "2"},
+		{"h1", "dns", "0"},
+	}
+	got := filterFailed(records)
+	if len(got) != 3 || got[1][0] != "h3" || got[2][1] != "dns" || len(records) != 4 {
+		t.Fatalf("unexpected filtered records: %v", got)
 	}
 }
