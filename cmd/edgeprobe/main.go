@@ -28,8 +28,12 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		fmt.Fprintln(stdout, "Usage: edgeprobe <edge|app|connector> [options]")
+	if len(args) == 0 {
+		return runGUI(ctx, nil, stdout, stderr)
+	}
+	if args[0] == "-h" || args[0] == "--help" {
+		fmt.Fprintln(stdout, "Usage: edgeprobe [gui|edge|app|connector] [options]")
+		fmt.Fprintln(stdout, "  gui        Open the local graphical interface (default)")
 		fmt.Fprintln(stdout, "  edge       Compare TCP and HTTP protocol availability")
 		fmt.Fprintln(stdout, "  app        Measure an HTTPS download or WSS echo service")
 		fmt.Fprintln(stdout, "  connector  Import cloudflared transport diagnostics")
@@ -37,6 +41,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	switch args[0] {
+	case "gui":
+		return runGUI(ctx, args[1:], stdout, stderr)
 	case probe.Edge, probe.App:
 		return runProbes(ctx, args[0], args[1:], stdout, stderr)
 	case "connector":

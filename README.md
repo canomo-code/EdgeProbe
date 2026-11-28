@@ -1,12 +1,25 @@
 # EdgeProbe
 
-EdgeProbe 比较本机到 Cloudflare 入口的网络表现，并用 Tunnel 后的自有应用复核候选地址。工具提供三个命令。
+EdgeProbe 比较本机到 Cloudflare 入口的网络表现，并用 Tunnel 后的自有应用复核候选地址。支持本地图形界面和命令行。
 
 | 命令 | 用途 |
 | --- | --- |
+| `gui` | 打开图形界面，自动获取官方网段，勾选协议即可开测 |
 | `edge` | 独立测 TCP 建连、HTTP/1.1、HTTP/2 和 HTTP/3，记录实际协议、地址和入口 `colo` |
 | `app` | 测自有 HTTPS 文件下载或 WSS 二进制回显，输出吞吐、时延和失败原因 |
 | `connector` | 导入 `cloudflared` 诊断和注册记录，查看 VPS 到 Tunnel 边缘的 QUIC 或 HTTP/2 连接 |
+
+## 图形界面
+
+双击 `edgeprobe.exe`，或运行 `edgeprobe gui`，页面会在默认浏览器中打开。
+
+1. 填入你管理的 Tunnel 公开域名。应用复测使用自有 HTTPS 文件地址或 WSS 回显 URL。
+2. 选择地址族和采样设置。勾选一个或多个协议，程序会在选择停顿后自动开测。
+3. 查看进度和排名，点击候选地址可复制。界面支持停止、重新测试和导出 CSV。
+
+每次开测都从 Cloudflare 的 IP API 获取完整 IPv4 与 IPv6 CIDR 列表。默认每个网段取 2 个候选，选择范围为每段 1–4 个。符合官方网段的目标域名 DNS 地址也会加入，并保留独立的系统 DNS 对照。官方数据提供的是网段，结果对应本轮实际探测的候选地址。 [Cloudflare IP 网段](https://www.cloudflare.com/ips/) · [IP API](https://developers.cloudflare.com/api/resources/ips/methods/list/)
+
+Windows 的图形界面结果默认保存在 `%APPDATA%\EdgeProbe\results`，也可用 `gui --output` 指定目录。服务器仅监听本机回环地址。可在页面上选择「退出程序」结束。现有 `edge`、`app`、`connector` 子命令仍可单独使用。
 
 ## 构建
 

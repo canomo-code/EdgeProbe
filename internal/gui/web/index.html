@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="edgeprobe-token" content="EDGE_PROBE_TOKEN">
+  <title>EdgeProbe</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true"><i></i><i></i></span>
+        <span>EdgeProbe</span>
+      </div>
+      <button class="button quiet" id="quit" type="button">退出程序</button>
+    </div>
+  </header>
+  <main class="page">
+    <div class="page-heading">
+      <div>
+        <h1>Cloudflare 边缘测速</h1>
+        <p>测量本机到 Cloudflare 入口的延迟，或通过隧道复测应用。</p>
+      </div>
+      <span id="phase" class="phase" data-phase="idle" aria-live="polite">等待配置</span>
+    </div>
+    <div class="workspace">
+      <aside class="panel settings">
+        <div class="panel-heading"><h2>测试设置</h2></div>
+        <fieldset id="controls">
+          <div class="field">
+            <span class="label" id="mode-label">测试场景</span>
+            <div class="segments" role="group" aria-labelledby="mode-label">
+              <label><input type="radio" name="mode" value="edge" checked><span>入口测速</span></label>
+              <label><input type="radio" name="mode" value="app"><span>应用复测</span></label>
+            </div>
+          </div>
+          <div class="field">
+            <label for="target" class="label">目标域名或 URL</label>
+            <input type="text" id="target" inputmode="url" aria-describedby="target-hint" placeholder="https://probe.example.com" autocomplete="off" spellcheck="false">
+            <p id="target-hint" class="hint">填入你管理的 Tunnel 公开域名。</p>
+          </div>
+          <fieldset class="field protocol-field">
+            <legend class="label">测试协议</legend>
+            <div class="protocol-grid">
+              <label class="protocol"><input type="checkbox" value="tcp"><span>TCP<small>建连延迟</small></span></label>
+              <label class="protocol"><input type="checkbox" value="h1"><span>HTTP/1.1<small>TCP</small></span></label>
+              <label class="protocol"><input type="checkbox" value="h2"><span>HTTP/2<small>TCP</small></span></label>
+              <label class="protocol"><input type="checkbox" value="h3"><span>HTTP/3<small>QUIC · UDP</small></span></label>
+              <label class="protocol" hidden><input type="checkbox" value="wss"><span>WebSocket<small>WSS 回显</small></span></label>
+            </div>
+            <p class="hint">勾选协议后自动开始。</p>
+          </fieldset>
+          <div class="field">
+            <label for="family" class="label">候选地址族</label>
+            <select id="family">
+              <option value="all">IPv4 + IPv6</option>
+              <option value="ipv4">IPv4</option>
+              <option value="ipv6">IPv6</option>
+            </select>
+          </div>
+          <div class="field pair">
+            <div>
+              <label for="per-prefix" class="label">每网段候选数</label>
+              <input id="per-prefix" type="number" min="1" max="4" value="2" required>
+            </div>
+            <div>
+              <label for="rounds" class="label">采样轮次</label>
+              <input id="rounds" type="number" min="1" max="5" value="1" required>
+            </div>
+          </div>
+          <div class="field" id="bytes-field" hidden>
+            <label for="file-bytes" class="label">HTTPS 响应字节数</label>
+            <input id="file-bytes" type="number" min="1" max="67108864" value="1048576" required>
+          </div>
+        </fieldset>
+        <div id="configuration-error" class="error" role="alert" hidden></div>
+      </aside>
+      <section class="main-content" aria-label="测试进度与结果">
+        <section class="panel run-panel">
+          <div class="panel-heading run-heading">
+            <div><h2>测试进度</h2><p id="run-message" aria-live="polite">输入目标并选择你要测试的协议。</p></div>
+            <div class="actions">
+              <button class="button secondary" id="again" type="button" hidden>重新测试</button>
+              <button class="button" id="stop" type="button" disabled>停止</button>
+            </div>
+          </div>
+          <div class="meter">
+            <progress id="progress" max="1" value="0" aria-label="已完成的测试"></progress>
+            <span id="progress-count" class="numeral">0 / 0</span>
+          </div>
+          <dl class="stats">
+            <div><dt>官方 IPv4 网段</dt><dd id="total-v4">—</dd></div>
+            <div><dt>官方 IPv6 网段</dt><dd id="total-v6">—</dd></div>
+            <div><dt>候选地址</dt><dd id="total-candidates">—</dd></div>
+            <div><dt>成功样本</dt><dd id="total-ok">—</dd></div>
+          </dl>
+        </section>
+        <section class="panel results-panel">
+          <div class="panel-heading results-heading">
+            <h2>测试结果</h2>
+            <div class="actions">
+              <label class="sr-only" for="result-protocol">筛选结果协议</label>
+              <select id="result-protocol" disabled><option value="">全部协议</option></select>
+              <button class="button secondary" type="button" id="save-summary" disabled>汇总 CSV</button>
+              <button class="button" type="button" id="save-share" disabled>脱敏 CSV</button>
+            </div>
+          </div>
+          <div id="empty" class="empty">测试完成后显示候选地址和统计结果。</div>
+          <div id="table-area" class="table-area" hidden>
+            <table>
+              <thead><tr>
+                <th scope="col">排名</th><th scope="col">协议</th><th scope="col">候选地址</th>
+                <th scope="col">机房</th><th scope="col">可用率</th><th scope="col">延迟 (ms)</th><th scope="col">吞吐 (Mb/s)</th>
+              </tr></thead>
+              <tbody id="scores"></tbody>
+            </table>
+          </div>
+          <div id="output-directory" class="output-directory" hidden><span>本地结果</span><code id="result-path"></code></div>
+          <div id="download-message" class="output-directory" aria-live="polite" hidden></div>
+        </section>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
