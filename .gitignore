@@ -1,0 +1,43 @@
+# 本地配置与测试目标
+.env
+.env.*
+!.env.example
+*.local
+*.local.*
+/local/
+/candidates.txt
+/.cloudflared/
+/.ssh/
+/cloudflared/
+/certs/
+*.pem
+*.key
+*.pfx
+*.p12
+
+# 本地采样、诊断与构建输出
+/results/
+/reports/
+/logs/
+/tmp/
+/build/
+/dist/
+/bin/
+*.log
+*.qlog
+*.sqlog
+*.pcap
+*.pcapng
+cloudflared-diag-*.zip
+*.exe
+*.test
+*.out
+coverage.*
+
+# 本地工具配置
+/.codex/
+/.agents/
+/.vscode/
+/.idea/
+.DS_Store
+Thumbs.db
