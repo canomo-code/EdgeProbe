@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,7 +28,12 @@ func TestRegionAndOptionalDownloadPreserveEntryCounts(t *testing.T) {
 		switch r.URL.Path {
 		case "/cdn-cgi/trace":
 			_, _ = io.WriteString(w, "colo=ABC\n")
-		case "/benchmark.bin":
+		case "/__down":
+			if r.URL.Query().Get("bytes") != strconv.Itoa(len(payload)) {
+				http.Error(w, "wrong number of bytes", http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("CF-Cache-Status", "HIT")
 			downloads.Add(1)
 			w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
 			_, _ = io.WriteString(w, payload[:5])
@@ -42,12 +48,17 @@ func TestRegionAndOptionalDownloadPreserveEntryCounts(t *testing.T) {
 
 	req := request{
 		Mode: "edge", Target: srv.URL, Protocols: []string{"h1"}, Family: "ipv4", Regions: "abc",
-		IPLimit: 2, Rounds: 2, Parallel: 2, Download: true, DownloadURL: "/benchmark.bin", Bytes: int64(len(payload)),
+		IPLimit: 2, Rounds: 2, Parallel: 2, Download: true, Bytes: int64(len(payload)),
 	}
 	plan, err := req.config()
 	if err != nil {
 		t.Fatal(err)
 	}
+	fixture, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.probe.Target.Host, plan.download.Target.Host = fixture.Host, fixture.Host
 	pool := x509.NewCertPool()
 	pool.AddCert(srv.Certificate())
 	plan.probe.Roots, plan.download.Roots = pool, pool
@@ -88,9 +99,9 @@ func TestInvalidDownloadAndRegionsFailAtConfiguration(t *testing.T) {
 		want   string
 	}{
 		{func(r *request) { r.Regions = "香港" }, "三个字母"},
-		{func(r *request) { r.Download, r.DownloadURL, r.Bytes = true, "https://other.example/benchmark.bin", 10 }, "同一 HTTPS"},
+		{func(r *request) { r.Download, r.Bytes = true, 0 }, "下载测试参数无效"},
 		{func(r *request) {
-			r.Protocols, r.Download, r.DownloadURL, r.Bytes = []string{"tcp"}, true, "/benchmark.bin", 10
+			r.Protocols, r.Download, r.Bytes = []string{"tcp"}, true, 10
 		}, "至少选择一种 HTTP"},
 		{func(r *request) { r.Parallel = 0 }, "并发"},
 	}
@@ -100,5 +111,35 @@ func TestInvalidDownloadAndRegionsFailAtConfiguration(t *testing.T) {
 		if _, err := req.config(); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("wanted error containing %q, got %v", test.want, err)
 		}
+	}
+}
+
+func TestEdgeDefaultsToCloudflareAndUsesBuiltInDownload(t *testing.T) {
+	base := request{
+		Mode: "edge", Protocols: []string{"tcp", "h2"}, Family: "all",
+		IPLimit: 2, Rounds: 1, Parallel: 4, Bytes: 1048576,
+	}
+	latency, err := base.config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latency.probe.Target.String() != "https://speed.cloudflare.com/cdn-cgi/trace" || latency.download != nil {
+		t.Fatalf("unexpected default edge test: %+v", latency)
+	}
+	base.Target = "https://probe.example.com"
+	custom, err := base.config()
+	if err != nil || custom.probe.Target.Hostname() != "probe.example.com" {
+		t.Fatalf("unexpected custom trace: %+v, %v", custom, err)
+	}
+	base.Download = true
+	edge, err := base.config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if edge.probe.Target.String() != "https://speed.cloudflare.com/cdn-cgi/trace" ||
+		edge.download.Target.String() != "https://speed.cloudflare.com/__down?bytes=1048576" ||
+		len(edge.download.Protocols) != 1 || edge.download.Protocols[0] != "h2" ||
+		!edge.download.AllowCachedDownload {
+		t.Fatalf("unexpected Cloudflare download plan: %+v", edge)
 	}
 }

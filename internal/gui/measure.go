@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +21,8 @@ import (
 	"github.com/canomo-code/EdgeProbe/internal/probe"
 	"github.com/canomo-code/EdgeProbe/internal/report"
 )
+
+const cloudflareSpeedHost = "speed.cloudflare.com"
 
 const (
 	idle        = "idle"
@@ -35,17 +38,16 @@ const (
 )
 
 type request struct {
-	Mode        string   `json:"mode"`
-	Target      string   `json:"target"`
-	Protocols   []string `json:"protocols"`
-	Family      string   `json:"family"`
-	IPLimit     int      `json:"ip_limit"`
-	Rounds      int      `json:"rounds"`
-	Parallel    int      `json:"parallel"`
-	Regions     string   `json:"regions"`
-	Download    bool     `json:"download"`
-	DownloadURL string   `json:"download_url"`
-	Bytes       int64    `json:"bytes"`
+	Mode      string   `json:"mode"`
+	Target    string   `json:"target"`
+	Protocols []string `json:"protocols"`
+	Family    string   `json:"family"`
+	IPLimit   int      `json:"ip_limit"`
+	Rounds    int      `json:"rounds"`
+	Parallel  int      `json:"parallel"`
+	Regions   string   `json:"regions"`
+	Download  bool     `json:"download"`
+	Bytes     int64    `json:"bytes"`
 }
 
 type state struct {
@@ -141,7 +143,11 @@ func (r request) config() (testPlan, error) {
 	if r.Rounds < 1 || r.Rounds > 100 || r.Parallel < 1 || r.Parallel > 32 {
 		return testPlan{}, errors.New("每 IP 测试次数应为 1–100，并发应为 1–32")
 	}
-	target, err := probe.ParseTarget(r.Target, r.Mode)
+	targetURL := strings.TrimSpace(r.Target)
+	if r.Mode == probe.Edge && (targetURL == "" || r.Download) {
+		targetURL = "https://" + cloudflareSpeedHost
+	}
+	target, err := probe.ParseTarget(targetURL, r.Mode)
 	if err != nil {
 		return testPlan{}, errors.New("请输入有效的目标 URL，入口可用 HTTP 或 HTTPS，应用可用 HTTPS 或 WSS")
 	}
@@ -170,7 +176,7 @@ func (r request) config() (testPlan, error) {
 	}
 	plan.probe = config
 	if r.Mode == probe.Edge && r.Download {
-		download, err := downloadConfig(config, r.DownloadURL)
+		download, err := downloadConfig(config)
 		if err != nil {
 			return testPlan{}, err
 		}
@@ -192,20 +198,14 @@ func parseRegions(value string) (map[string]bool, error) {
 	return regions, nil
 }
 
-func downloadConfig(config probe.Config, value string) (probe.Config, error) {
-	if config.Target.Scheme != "https" {
-		return probe.Config{}, errors.New("入口下载测试需要 HTTPS 目标")
+func downloadConfig(config probe.Config) (probe.Config, error) {
+	config.Target = &url.URL{
+		Scheme:   "https",
+		Host:     cloudflareSpeedHost,
+		Path:     "/__down",
+		RawQuery: url.Values{"bytes": {strconv.FormatInt(config.BodyBytes, 10)}}.Encode(),
 	}
-	value = strings.TrimSpace(value)
-	if strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//") {
-		value = "https://" + config.Target.Host + value
-	}
-	target, err := probe.ParseTarget(value, probe.App)
-	if err != nil || target.Scheme != "https" ||
-		!strings.EqualFold(target.Hostname(), config.Target.Hostname()) || probe.TargetPort(target) != probe.TargetPort(config.Target) {
-		return probe.Config{}, errors.New("请填写同一 HTTPS 域名和端口下的下载 URL 或文件路径")
-	}
-	config.Target = target
+	config.AllowCachedDownload = true
 	config.Scenario = probe.App
 	config.Timeout = 8 * time.Second
 	var httpProtocols []probe.Protocol

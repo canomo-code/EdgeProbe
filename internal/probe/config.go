@@ -38,19 +38,20 @@ type Config struct {
 	Candidates []netip.AddrPort
 	// CandidateProtocols limits which protocols are scheduled per candidate when set.
 	// The DNS control always runs the protocols for the whole test.
-	CandidateProtocols map[netip.AddrPort][]Protocol
-	DNSControl         bool
-	Rounds             int
-	Parallel           int
-	Timeout            time.Duration
-	Reuse              bool
-	Network            string
-	Roots              *x509.CertPool
-	BodyBytes          int64
-	BodySHA256         string
-	Messages           int
-	MessageSize        int
-	Budget             int64
+	CandidateProtocols  map[netip.AddrPort][]Protocol
+	DNSControl          bool
+	Rounds              int
+	Parallel            int
+	Timeout             time.Duration
+	Reuse               bool
+	Network             string
+	Roots               *x509.CertPool
+	BodyBytes           int64
+	AllowCachedDownload bool
+	BodySHA256          string
+	Messages            int
+	MessageSize         int
+	Budget              int64
 }
 
 func ParseTarget(value, scenario string) (*url.URL, error) {

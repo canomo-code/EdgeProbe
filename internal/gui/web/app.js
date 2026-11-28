@@ -3,6 +3,7 @@ const controls = $("controls");
 const target = $("target");
 const token = document.querySelector('meta[name="edgeprobe-token"]').content;
 const choices = [...document.querySelectorAll(".protocol input")];
+const cloudflareSpeedOrigin = "https://speed.cloudflare.com";
 const live = new Set(["fetching", "planning", "screening", "running", "downloading", "stopping"]);
 const protocolName = {
   tcp: "TCP", h1: "HTTP/1.1", h2: "HTTP/2", h3: "HTTP/3", wss: "WSS",
@@ -27,8 +28,13 @@ function scope() {
   return document.querySelector('input[name="mode"]:checked').value;
 }
 
+function edgeDownloadEnabled() {
+  return scope() === "edge" && $("download-enabled").checked;
+}
+
 function targetValue() {
   const value = target.value.trim();
+  if (scope() === "edge" && (!value || edgeDownloadEnabled())) return cloudflareSpeedOrigin;
   return !value || value.includes("://") ? value : "https://" + value;
 }
 
@@ -56,13 +62,16 @@ function updateControls() {
     choice.closest(".protocol").hidden = !show;
     if (!eligible) choice.checked = false;
   }
+  const download = edgeDownloadEnabled();
+  $("target-field").hidden = download;
   $("download-toggle").hidden = !edge;
-  $("download-field").hidden = !edge || !$("download-enabled").checked;
-  $("bytes-field").hidden = edge ? !$("download-enabled").checked : echo;
+  $("download-field").hidden = !download;
+  $("bytes-field").hidden = edge ? !download : echo;
+  $("file-bytes-label").textContent = edge ? "每次下载字节数" : "HTTPS 响应字节数";
   $("region-codes").hidden = $("region-choice").value !== "custom";
-  target.placeholder = edge ? "https://probe.example.com" : "https://probe.example.com/benchmark.bin";
+  target.placeholder = edge ? cloudflareSpeedOrigin : "https://probe.example.com/benchmark.bin";
   $("target-hint").textContent = edge
-    ? "填入你管理的 Tunnel 公开域名。"
+    ? "留空使用 Cloudflare 官方测速域名。"
     : "使用自有 HTTPS 文件地址，或输入 wss:// 回显地址。";
 }
 
@@ -111,22 +120,19 @@ function plan() {
     return {message: "请输入自定义机房代码，例如 HKG,NRT。", field: $("region-codes")};
   }
 
-  const download = mode === "edge" && $("download-enabled").checked;
-  const downloadURL = $("download-path").value.trim();
-  if (download) {
-    if (url.protocol !== "https:") return {message: "入口下载测试需要 HTTPS 目标。", field: target};
-    if (!selected.some((choice) => choice.value !== "tcp")) return {message: "下载测试需要至少一种 HTTP 协议。", field: choices.find((p) => p.value === "h2")};
-    if (!downloadURL) return {message: "请填写同域名下的下载路径或 HTTPS URL。", field: $("download-path")};
+  const download = edgeDownloadEnabled();
+  if (download && !selected.some((choice) => choice.value !== "tcp")) {
+    return {message: "下载测试需要至少一种 HTTP 协议。", field: choices.find((p) => p.value === "h2")};
   }
   const bytes = $("file-bytes");
   if ((download || (mode === "app" && url.protocol === "https:")) &&
       (!bytes.validity.valid || !Number.isInteger(bytes.valueAsNumber))) {
-    return {message: "HTTPS 响应字节数应为 1–67108864 的整数。", field: bytes};
+    return {message: $("file-bytes-label").textContent + "应为 1–67108864 的整数。", field: bytes};
   }
   return {data: {
     mode, target: targetValue(), protocols: selected.map((p) => p.value), family: $("family").value,
     ip_limit: $("ip-limit").valueAsNumber, rounds: $("rounds").valueAsNumber, parallel: $("parallel").valueAsNumber,
-    regions, download, download_url: download ? downloadURL : "", bytes: bytes.valueAsNumber || 0,
+    regions, download, bytes: bytes.valueAsNumber || 0,
   }};
 }
 
@@ -228,7 +234,7 @@ function progressMessage(phase) {
     case "error":
       return state.message || "本轮测试失败。";
     default:
-      return "设置目标和协议后，点击「开始测试」。";
+      return "选择协议或预设后，点击「开始测试」。";
   }
 }
 

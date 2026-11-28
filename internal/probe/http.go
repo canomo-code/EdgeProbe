@@ -87,8 +87,10 @@ func (s *session) http(ctx context.Context, stats *wireTrace, sample *Sample) {
 func (s *session) download(ctx context.Context, sample *Sample, resp *http.Response, start time.Time) {
 	switch sample.Cache {
 	case "HIT", "STALE", "UPDATING", "REVALIDATED":
-		sample.reject("content", "cached_response")
-		return
+		if !s.config.AllowCachedDownload {
+			sample.reject("content", "cached_response")
+			return
+		}
 	}
 	if resp.ContentLength >= 0 && resp.ContentLength != s.config.BodyBytes {
 		sample.reject("content", "unexpected_size")
