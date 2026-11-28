@@ -22,7 +22,8 @@ import (
 	"github.com/canomo-code/EdgeProbe/internal/report"
 )
 
-const cloudflareSpeedHost = "speed.cloudflare.com"
+// This Cloudflare endpoint serves HTTP/1.1, HTTP/2, and HTTP/3.
+const cloudflareSpeedHost = "h3.speed.cloudflare.com"
 
 const (
 	idle        = "idle"

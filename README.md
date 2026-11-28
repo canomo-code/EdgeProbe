@@ -13,7 +13,7 @@ EdgeProbe 比较本机到 Cloudflare 入口的网络表现，并用 Tunnel 后�
 
 双击 `edgeprobe.exe`，或运行 `edgeprobe gui`，页面会在默认浏览器中打开。
 
-1. 测本机到 Cloudflare 边缘时选择「入口测速」，目标留空即可使用官方端点 `speed.cloudflare.com`。应用复测使用自有 HTTPS 文件地址或 WSS 回显 URL。
+1. 测本机到 Cloudflare 边缘时选择「入口测速」，目标留空即可使用官方端点 `h3.speed.cloudflare.com`。应用复测使用自有 HTTPS 文件地址或 WSS 回显 URL。
 2. 选择常规测速、快速筛选、稳定性复测或延迟 + 下载预设，再按需调整候选数量、每 IP 次数、并发数、地址族和机房。
 3. 点击「开始测试」。界面会提示缺少的设置，并在官方 IP 列表下载完成后显示 IPv4、IPv6 和合计地址数。
 4. 查看进度和排名，点击候选地址可复制。界面支持停止、重新测试和导出 CSV。
@@ -22,7 +22,7 @@ EdgeProbe 比较本机到 Cloudflare 入口的网络表现，并用 Tunnel 后�
 
 选择机房时，程序先探测各候选的 Cloudflare 入口，再按实测机房和协议纳入正式测速。TCP 和 WSS 用同一候选的 HTTP/1.1 追踪结果识别机房。可选常见机房，也能输入逗号分隔的自定义机房代码。候选数量设置决定本轮筛选范围。 [Cloudflare 路由说明](https://developers.cloudflare.com/support/troubleshooting/general-troubleshooting/geographic-traffic-routing/) · [机房代码](https://www.cloudflarestatus.com/locations)
 
-选择「延迟 + 下载」或启用下载测试时，入口探测和下载均通过同一个候选 IP 连接 Cloudflare 官方测速域名。下载请求使用 `https://speed.cloudflare.com/__down?bytes=…`，仅需设置每次下载的数据量。延迟、可用率和吞吐分别统计。自有应用的端到端下载在「应用复测」中运行。 [Cloudflare Speed Test](https://speed.cloudflare.com/about) · [官方测速接口](https://github.com/cloudflare/speedtest#configuration)
+选择「延迟 + 下载」或启用下载测试时，入口探测和下载均通过同一个候选 IP 连接 Cloudflare 官方测速域名。下载请求使用 `https://h3.speed.cloudflare.com/__down?bytes=…`，仅需设置每次下载的数据量。官方端点支持 HTTP/1.1、HTTP/2 和 HTTP/3，HTTP/3 使用 UDP 443。延迟、可用率和吞吐分别统计。自有应用的端到端下载在「应用复测」中运行。 [Cloudflare HTTP/3 Speed Test](https://h3.speed.cloudflare.com/) · [官方测速接口](https://github.com/cloudflare/speedtest#configuration)
 
 每个 IP 的每种所选协议独立采样。过滤失败 IP 会隐藏该协议下零成功的候选，并应用到界面的 CSV 下载，原始样本可在本地结果中查看。
 

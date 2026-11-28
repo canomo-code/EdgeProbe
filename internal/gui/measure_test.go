@@ -116,14 +116,14 @@ func TestInvalidDownloadAndRegionsFailAtConfiguration(t *testing.T) {
 
 func TestEdgeDefaultsToCloudflareAndUsesBuiltInDownload(t *testing.T) {
 	base := request{
-		Mode: "edge", Protocols: []string{"tcp", "h2"}, Family: "all",
+		Mode: "edge", Protocols: []string{"tcp", "h2", "h3"}, Family: "all",
 		IPLimit: 2, Rounds: 1, Parallel: 4, Bytes: 1048576,
 	}
 	latency, err := base.config()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if latency.probe.Target.String() != "https://speed.cloudflare.com/cdn-cgi/trace" || latency.download != nil {
+	if latency.probe.Target.String() != "https://h3.speed.cloudflare.com/cdn-cgi/trace" || latency.download != nil {
 		t.Fatalf("unexpected default edge test: %+v", latency)
 	}
 	base.Target = "https://probe.example.com"
@@ -136,9 +136,9 @@ func TestEdgeDefaultsToCloudflareAndUsesBuiltInDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if edge.probe.Target.String() != "https://speed.cloudflare.com/cdn-cgi/trace" ||
-		edge.download.Target.String() != "https://speed.cloudflare.com/__down?bytes=1048576" ||
-		len(edge.download.Protocols) != 1 || edge.download.Protocols[0] != "h2" ||
+	if edge.probe.Target.String() != "https://h3.speed.cloudflare.com/cdn-cgi/trace" ||
+		edge.download.Target.String() != "https://h3.speed.cloudflare.com/__down?bytes=1048576" ||
+		len(edge.download.Protocols) != 2 || edge.download.Protocols[0] != "h2" || edge.download.Protocols[1] != "h3" ||
 		!edge.download.AllowCachedDownload {
 		t.Fatalf("unexpected Cloudflare download plan: %+v", edge)
 	}

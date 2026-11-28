@@ -3,7 +3,7 @@ const controls = $("controls");
 const target = $("target");
 const token = document.querySelector('meta[name="edgeprobe-token"]').content;
 const choices = [...document.querySelectorAll(".protocol input")];
-const cloudflareSpeedOrigin = "https://speed.cloudflare.com";
+const cloudflareSpeedOrigin = "https://h3.speed.cloudflare.com";
 const live = new Set(["fetching", "planning", "screening", "running", "downloading", "stopping"]);
 const protocolName = {
   tcp: "TCP", h1: "HTTP/1.1", h2: "HTTP/2", h3: "HTTP/3", wss: "WSS",
